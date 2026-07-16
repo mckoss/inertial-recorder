@@ -8,12 +8,12 @@ Recordings are stored locally in IndexedDB and can be selected from the Recordin
 
 ## Controls
 
-- `Enable` requests browser motion/orientation permission and starts the live trace.
+- `Enable Motion` requests browser motion/orientation permission and starts the live trace.
 - `Calibrate` captures a three-axis X/Y/Z baseline from the phone's current resting position, which compensates for the phone sitting at a slight angle.
 - `Start Recording`, `Pause`, and `Stop & Save` control the active recording.
 - If a recording starts before manual calibration, the app auto-calibrates from the latest live sensor sample.
 - `Axis` and `Invert` let the phone be mounted in either flat console orientation.
-- `Recordings` lists locally saved runs by date/time in this browser.
+- `Saved` lists locally saved runs by date/time in this browser.
 
 ## Run
 

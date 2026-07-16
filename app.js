@@ -1,4 +1,4 @@
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "0.4.1";
 const G_PER_MPS2 = 9.80665;
 const TARGET_SAMPLE_MS = 100;
 const MAX_TRACE_POINTS = 900;
@@ -147,14 +147,15 @@ function setSupportLine() {
   const parts = [
     support.motion ? "motion API available" : "motion API unavailable",
     support.secure ? "secure context" : "HTTPS required on phones",
-    "tap Enable first",
+    "tap Enable Motion first",
     `v${APP_VERSION}`
   ];
   els.supportLine.textContent = parts.join(" · ");
   const usable = support.motion && support.secure;
   els.permissionButton.disabled = !usable;
-  els.recordButton.disabled = true;
+  els.recordButton.disabled = !usable;
   els.zeroButton.disabled = true;
+  updateRecorderButtons();
 }
 
 function setView(view) {
@@ -166,6 +167,11 @@ function setView(view) {
 }
 
 async function requestSensorPermission() {
+  if (state.permissionGranted) {
+    startListening();
+    return true;
+  }
+
   const requests = [];
 
   if (typeof window.DeviceMotionEvent?.requestPermission === "function") {
@@ -181,16 +187,19 @@ async function requestSensorPermission() {
     state.permissionGranted = results.every((result) => result === "granted") || results.length === 0;
     if (!state.permissionGranted) {
       log("Sensor permission was not granted.");
-      return;
+      return false;
     }
     startListening();
-    els.permissionButton.textContent = "Enabled";
+    els.permissionButton.textContent = "Motion Enabled";
     els.permissionButton.disabled = true;
     els.recordButton.disabled = false;
     els.zeroButton.disabled = false;
+    updateRecorderButtons();
     log("Sensor permission granted. Waiting for motion samples...");
+    return true;
   } catch (error) {
     log(`Permission request failed: ${error.message}`);
+    return false;
   }
 }
 
@@ -308,6 +317,14 @@ function calibrateZero() {
 }
 
 function updateRecorderButtons() {
+  if (!state.permissionGranted) {
+    els.recordButton.textContent = "Enable Motion";
+    els.recordButton.classList.remove("danger");
+    els.pauseButton.disabled = true;
+    els.pauseButton.textContent = "Pause";
+    return;
+  }
+
   if (state.recording) {
     els.recordButton.textContent = "Stop & Save";
     els.recordButton.classList.add("danger");
@@ -322,6 +339,18 @@ function updateRecorderButtons() {
 }
 
 function startRecording() {
+  if (!state.permissionGranted) {
+    requestSensorPermission().then((granted) => {
+      if (granted) startRecording();
+    });
+    return;
+  }
+
+  if (!state.latestMotion?.accelerationIncludingGravity) {
+    log("Motion is enabled, but no samples have arrived yet. Move the phone slightly or try Safari on iPhone / Chrome on Android.");
+    return;
+  }
+
   if (!state.calibrated) {
     const didCalibrate = calibrateZero();
     if (!didCalibrate) return;
