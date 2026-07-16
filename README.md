@@ -4,13 +4,14 @@ Phone-friendly browser app for recording lateral g-force from `DeviceMotionEvent
 
 The main view is a vertical strip chart: the center line is zero lateral g, deviations move left or right, and the newest samples appear at the top so time points upward. The trace shows live sensor movement as soon as motion samples arrive, and the recorder saves at a 10 Hz target when the browser supplies events quickly enough.
 
-Recordings are stored locally in IndexedDB and can be selected from the Recordings view or exported as CSV/JSON. No cloud backend is required.
+Recordings are stored locally in IndexedDB and can be selected from the Recordings view or exported as CSV/JSON. No cloud backend is required. Each sample stores calibrated lateral, forward/back, and vertical acceleration channels.
 
 ## Controls
 
 - `Enable` requests browser motion/orientation permission and starts the live trace.
-- `Zero` calibrates the selected lateral axis against the phone's current resting position.
+- `Calibrate` captures a three-axis X/Y/Z baseline from the phone's current resting position, which compensates for the phone sitting at a slight angle.
 - `Start Recording`, `Pause`, and `Stop & Save` control the active recording.
+- If a recording starts before manual calibration, the app auto-calibrates from the latest live sensor sample.
 - `Axis` and `Invert` let the phone be mounted in either flat console orientation.
 - `Recordings` lists locally saved runs by date/time in this browser.
 
@@ -36,6 +37,7 @@ The CSV and JSON exports include:
 
 - elapsed milliseconds and wall-clock time
 - computed lateral g-force
+- computed forward/back and vertical g-force
 - acceleration including gravity
 - acceleration without gravity, when the browser provides it
 - rotation rate

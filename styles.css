@@ -230,6 +230,79 @@ h2 {
   pointer-events: none;
 }
 
+.secondary-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.secondary-meter {
+  min-height: 70px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.secondary-meter > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.secondary-meter span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.secondary-meter strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meter-track {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: #11161b;
+  overflow: hidden;
+}
+
+.meter-track::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+}
+
+.meter-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4%;
+  border-radius: 999px;
+  background: var(--amber);
+  transition:
+    left 90ms linear,
+    width 90ms linear;
+}
+
+.meter-bar.vertical {
+  background: var(--blue);
+}
+
+.meter-bar.negative {
+  background: var(--red);
+}
+
 .controls {
   display: grid;
   grid-template-columns: minmax(150px, 1fr) 76px auto auto;
@@ -363,6 +436,10 @@ h2 {
 
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .secondary-metrics {
+    grid-template-columns: 1fr;
   }
 
   .controls {

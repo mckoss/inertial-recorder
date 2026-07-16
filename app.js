@@ -1,4 +1,4 @@
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.4.0";
 const G_PER_MPS2 = 9.80665;
 const TARGET_SAMPLE_MS = 100;
 const MAX_TRACE_POINTS = 900;
@@ -9,6 +9,7 @@ const STORE_NAME = "recordings";
 const els = {
   supportLine: document.querySelector("#supportLine"),
   recordingState: document.querySelector("#recordingState"),
+  calibrationState: document.querySelector("#calibrationState"),
   sensorState: document.querySelector("#sensorState"),
   sampleRate: document.querySelector("#sampleRate"),
   recordViewButton: document.querySelector("#recordViewButton"),
@@ -18,6 +19,10 @@ const els = {
   currentLateral: document.querySelector("#currentLateral"),
   leftPeak: document.querySelector("#leftPeak"),
   rightPeak: document.querySelector("#rightPeak"),
+  currentForward: document.querySelector("#currentForward"),
+  currentVertical: document.querySelector("#currentVertical"),
+  forwardBar: document.querySelector("#forwardBar"),
+  verticalBar: document.querySelector("#verticalBar"),
   sampleCount: document.querySelector("#sampleCount"),
   traceCanvas: document.querySelector("#traceCanvas"),
   scaleLeft: document.querySelector("#scaleLeft"),
@@ -47,11 +52,12 @@ const state = {
   pausedDuration: 0,
   lastRecordedSampleAt: 0,
   lastMotionAt: 0,
-  lastRateAt: 0,
   rateWindow: [],
   latestMotion: null,
   latestOrientation: null,
-  zeroOffsetG: 0,
+  calibrated: false,
+  calibratedAt: "",
+  zeroOffsetG: { x: 0, y: 0, z: 0 },
   liveTrace: [],
   samples: [],
   selectedRecordingId: null,
@@ -95,16 +101,45 @@ function elapsedMs(now = performance.now()) {
   return now - state.startedAt - state.pausedDuration - activePause;
 }
 
-function rawAxisValueG() {
+function rawAxisValueG(axis) {
   const accel = state.latestMotion?.accelerationIncludingGravity;
   if (!accel) return 0;
-  const axis = els.axisSelect.value;
   return Number.isFinite(accel[axis]) ? accel[axis] / G_PER_MPS2 : 0;
 }
 
-function currentAxisValueG() {
+function lateralAxis() {
+  return els.axisSelect.value;
+}
+
+function forwardAxis() {
+  return lateralAxis() === "x" ? "y" : "x";
+}
+
+function calibratedAxisG(axis) {
+  return rawAxisValueG(axis) - state.zeroOffsetG[axis];
+}
+
+function currentLateralG() {
   const direction = els.invertAxis.checked ? -1 : 1;
-  return direction * (rawAxisValueG() - state.zeroOffsetG);
+  return direction * calibratedAxisG(lateralAxis());
+}
+
+function currentForwardG() {
+  return calibratedAxisG(forwardAxis());
+}
+
+function currentVerticalG() {
+  return calibratedAxisG("z");
+}
+
+function calibrationSummary() {
+  return {
+    calibrated: state.calibrated,
+    calibrated_at: state.calibratedAt,
+    zero_offset_x_g: Number(state.zeroOffsetG.x.toFixed(6)),
+    zero_offset_y_g: Number(state.zeroOffsetG.y.toFixed(6)),
+    zero_offset_z_g: Number(state.zeroOffsetG.z.toFixed(6))
+  };
 }
 
 function setSupportLine() {
@@ -198,15 +233,20 @@ function sampleFromMotion(now) {
   const accel = state.latestMotion.acceleration || {};
   const accelG = state.latestMotion.accelerationIncludingGravity || {};
   const rotation = state.latestMotion.rotationRate || {};
-  const lateralG = currentAxisValueG();
+  const lateralG = currentLateralG();
+  const forwardG = currentForwardG();
+  const verticalG = currentVerticalG();
   return {
     index: state.samples.length,
     t_ms: Math.round(elapsedMs(now) * 1000) / 1000,
     wall_time: new Date().toISOString(),
-    axis: els.axisSelect.value,
+    lateral_axis: lateralAxis(),
+    forward_axis: forwardAxis(),
     inverted: els.invertAxis.checked,
-    zero_offset_g: Number(state.zeroOffsetG.toFixed(6)),
+    ...calibrationSummary(),
     lateral_g: Number(lateralG.toFixed(6)),
+    forward_g: Number(forwardG.toFixed(6)),
+    vertical_g: Number(verticalG.toFixed(6)),
     ax: normalizeNumber(accel.x),
     ay: normalizeNumber(accel.y),
     az: normalizeNumber(accel.z),
@@ -254,10 +294,17 @@ function onMotion(event) {
 function calibrateZero() {
   if (!state.latestMotion?.accelerationIncludingGravity) {
     log("No motion sample yet. Tap Enable, then move the phone slightly.");
-    return;
+    return false;
   }
-  state.zeroOffsetG = rawAxisValueG();
-  log(`Zero set on ${els.axisSelect.value.toUpperCase()} axis.`);
+  state.zeroOffsetG = {
+    x: rawAxisValueG("x"),
+    y: rawAxisValueG("y"),
+    z: rawAxisValueG("z")
+  };
+  state.calibrated = true;
+  state.calibratedAt = new Date().toISOString();
+  log(`Calibrated X/Y/Z baseline. Lateral=${lateralAxis().toUpperCase()}, forward=${forwardAxis().toUpperCase()}.`);
+  return true;
 }
 
 function updateRecorderButtons() {
@@ -275,6 +322,11 @@ function updateRecorderButtons() {
 }
 
 function startRecording() {
+  if (!state.calibrated) {
+    const didCalibrate = calibrateZero();
+    if (!didCalibrate) return;
+    log("Auto-calibrated at recording start.");
+  }
   state.samples = [];
   state.startedAt = performance.now();
   state.startedWallClock = new Date().toISOString();
@@ -370,9 +422,10 @@ function currentSummary() {
     version: APP_VERSION,
     label: els.runLabel.value.trim(),
     started_at: state.startedWallClock,
-    axis: els.axisSelect.value,
+    lateral_axis: lateralAxis(),
+    forward_axis: forwardAxis(),
     inverted: els.invertAxis.checked,
-    zero_offset_g: Number(state.zeroOffsetG.toFixed(6)),
+    ...calibrationSummary(),
     samples: state.samples.length,
     ...statsFor(state.samples)
   };
@@ -383,10 +436,17 @@ function rowsForCsv(samples = state.samples) {
     "index",
     "t_ms",
     "wall_time",
-    "axis",
+    "lateral_axis",
+    "forward_axis",
     "inverted",
-    "zero_offset_g",
+    "calibrated",
+    "calibrated_at",
+    "zero_offset_x_g",
+    "zero_offset_y_g",
+    "zero_offset_z_g",
     "lateral_g",
+    "forward_g",
+    "vertical_g",
     "ax",
     "ay",
     "az",
@@ -580,7 +640,9 @@ function activeTraceSamples() {
 }
 
 function renderMetrics() {
-  const lateral = currentAxisValueG();
+  const lateral = currentLateralG();
+  const forward = currentForwardG();
+  const vertical = currentVerticalG();
   const metricSamples = state.recording || state.samples.length ? state.samples : state.liveTrace;
   const stats = statsFor(metricSamples);
   const now = performance.now();
@@ -588,6 +650,8 @@ function renderMetrics() {
   const hz = state.rateWindow.length > 1 ? (state.rateWindow.length - 1) / ((state.rateWindow.at(-1) - state.rateWindow[0]) / 1000) : 0;
 
   els.currentLateral.textContent = formatG(lateral);
+  els.currentForward.textContent = formatG(forward);
+  els.currentVertical.textContent = formatG(vertical);
   els.leftPeak.textContent = formatG(stats.left_peak_g);
   els.rightPeak.textContent = formatG(stats.right_peak_g);
   els.sampleCount.textContent = (state.recording ? state.samples.length : metricSamples.length).toLocaleString();
@@ -595,6 +659,19 @@ function renderMetrics() {
   els.sensorState.textContent = sensorLive ? "Sensor live" : "No samples";
   els.sensorState.classList.toggle("live", Boolean(sensorLive));
   els.sensorState.classList.toggle("muted", !sensorLive);
+  els.calibrationState.textContent = state.calibrated ? "Calibrated" : "Uncalibrated";
+  els.calibrationState.classList.toggle("live", state.calibrated);
+  els.calibrationState.classList.toggle("muted", !state.calibrated);
+  setMeterBar(els.forwardBar, forward);
+  setMeterBar(els.verticalBar, vertical);
+}
+
+function setMeterBar(element, value) {
+  const clamped = Math.max(-1, Math.min(1, value));
+  const width = `${Math.max(4, Math.abs(clamped) * 50)}%`;
+  element.style.width = width;
+  element.style.left = clamped < 0 ? `calc(50% - ${width})` : "50%";
+  element.classList.toggle("negative", clamped < 0);
 }
 
 function chooseScale(samples) {
