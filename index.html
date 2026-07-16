@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#15191f" />
+    <title>Inertial Recorder</title>
+    <link rel="stylesheet" href="/styles.css?v=0.2.0" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <h1>Inertial Recorder</h1>
+          <p id="supportLine" class="support-line">Checking sensor support...</p>
+        </div>
+        <div class="status-stack" aria-live="polite">
+          <span id="recordingState" class="pill">Idle</span>
+          <span id="sampleRate" class="pill muted">0 Hz</span>
+        </div>
+      </header>
+
+      <section class="metrics" aria-label="Lateral g metrics">
+        <div class="metric primary-metric">
+          <span>Lateral</span>
+          <strong id="currentLateral">0.00g</strong>
+        </div>
+        <div class="metric">
+          <span>Left peak</span>
+          <strong id="leftPeak">0.00g</strong>
+        </div>
+        <div class="metric">
+          <span>Right peak</span>
+          <strong id="rightPeak">0.00g</strong>
+        </div>
+        <div class="metric">
+          <span>Samples</span>
+          <strong id="sampleCount">0</strong>
+        </div>
+      </section>
+
+      <section class="chart-shell" aria-label="Lateral g trace">
+        <canvas id="traceCanvas" width="900" height="1200"></canvas>
+        <div class="scale-readout">
+          <span id="scaleLeft">-0.25g</span>
+          <span>0g</span>
+          <span id="scaleRight">+0.25g</span>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="Recording controls">
+        <label class="field label-field">
+          <span>Run</span>
+          <input id="runLabel" type="text" maxlength="80" placeholder="Tesla drive, ramp, loop..." />
+        </label>
+        <label class="field compact-field">
+          <span>Axis</span>
+          <select id="axisSelect">
+            <option value="x">X</option>
+            <option value="y">Y</option>
+          </select>
+        </label>
+        <label class="toggle">
+          <input id="invertAxis" type="checkbox" />
+          <span>Invert</span>
+        </label>
+        <div class="button-row">
+          <button id="permissionButton" type="button">Enable</button>
+          <button id="zeroButton" type="button" disabled>Zero</button>
+          <button id="recordButton" class="primary" type="button" disabled>Start</button>
+          <button id="pauseButton" type="button" disabled>Pause</button>
+          <button id="saveButton" type="button" disabled>Save</button>
+        </div>
+      </section>
+
+      <section class="library" aria-label="Saved recordings">
+        <div class="library-header">
+          <h2>Recordings</h2>
+          <div class="export-actions">
+            <button id="downloadCsvButton" type="button" disabled>CSV</button>
+            <button id="downloadJsonButton" type="button" disabled>JSON</button>
+            <button id="clearButton" type="button" disabled>Clear</button>
+          </div>
+        </div>
+        <div id="recordingList" class="recording-list"></div>
+        <div id="eventLog" class="event-log" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/app.js?v=0.2.0"></script>
+  </body>
+</html>
