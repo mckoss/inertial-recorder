@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#15191f" />
     <title>Inertial Recorder</title>
-    <link rel="stylesheet" href="/styles.css?v=0.2.0" />
+    <link rel="stylesheet" href="/styles.css?v=0.3.0" />
   </head>
   <body>
     <main class="app">
@@ -16,10 +16,17 @@
         </div>
         <div class="status-stack" aria-live="polite">
           <span id="recordingState" class="pill">Idle</span>
+          <span id="sensorState" class="pill muted">No samples</span>
           <span id="sampleRate" class="pill muted">0 Hz</span>
         </div>
       </header>
 
+      <nav class="view-tabs" aria-label="App views">
+        <button id="recordViewButton" class="active" type="button">Record</button>
+        <button id="recordingsViewButton" type="button">Recordings</button>
+      </nav>
+
+      <section id="recordView" class="view active" aria-label="Recorder">
       <section class="metrics" aria-label="Lateral g metrics">
         <div class="metric primary-metric">
           <span>Lateral</span>
@@ -67,15 +74,23 @@
         <div class="button-row">
           <button id="permissionButton" type="button">Enable</button>
           <button id="zeroButton" type="button" disabled>Zero</button>
-          <button id="recordButton" class="primary" type="button" disabled>Start</button>
+          <button id="recordButton" class="primary" type="button" disabled>Start Recording</button>
           <button id="pauseButton" type="button" disabled>Pause</button>
-          <button id="saveButton" type="button" disabled>Save</button>
         </div>
       </section>
 
+      <section class="event-panel" aria-label="Recorder status">
+        <div id="eventLog" class="event-log" aria-live="polite"></div>
+      </section>
+      </section>
+
+      <section id="recordingsView" class="view" aria-label="Saved recordings">
       <section class="library" aria-label="Saved recordings">
         <div class="library-header">
-          <h2>Recordings</h2>
+          <div>
+            <h2>Recent recordings</h2>
+            <p>Saved locally in this browser.</p>
+          </div>
           <div class="export-actions">
             <button id="downloadCsvButton" type="button" disabled>CSV</button>
             <button id="downloadJsonButton" type="button" disabled>JSON</button>
@@ -83,10 +98,10 @@
           </div>
         </div>
         <div id="recordingList" class="recording-list"></div>
-        <div id="eventLog" class="event-log" aria-live="polite"></div>
+      </section>
       </section>
     </main>
 
-    <script type="module" src="/app.js?v=0.2.0"></script>
+    <script type="module" src="/app.js?v=0.3.0"></script>
   </body>
 </html>

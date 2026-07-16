@@ -1,4 +1,4 @@
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.3.0";
 const G_PER_MPS2 = 9.80665;
 const TARGET_SAMPLE_MS = 100;
 const MAX_TRACE_POINTS = 900;
@@ -9,7 +9,12 @@ const STORE_NAME = "recordings";
 const els = {
   supportLine: document.querySelector("#supportLine"),
   recordingState: document.querySelector("#recordingState"),
+  sensorState: document.querySelector("#sensorState"),
   sampleRate: document.querySelector("#sampleRate"),
+  recordViewButton: document.querySelector("#recordViewButton"),
+  recordingsViewButton: document.querySelector("#recordingsViewButton"),
+  recordView: document.querySelector("#recordView"),
+  recordingsView: document.querySelector("#recordingsView"),
   currentLateral: document.querySelector("#currentLateral"),
   leftPeak: document.querySelector("#leftPeak"),
   rightPeak: document.querySelector("#rightPeak"),
@@ -24,7 +29,6 @@ const els = {
   zeroButton: document.querySelector("#zeroButton"),
   recordButton: document.querySelector("#recordButton"),
   pauseButton: document.querySelector("#pauseButton"),
-  saveButton: document.querySelector("#saveButton"),
   downloadCsvButton: document.querySelector("#downloadCsvButton"),
   downloadJsonButton: document.querySelector("#downloadJsonButton"),
   clearButton: document.querySelector("#clearButton"),
@@ -34,16 +38,21 @@ const els = {
 
 const state = {
   permissionGranted: false,
+  listening: false,
   recording: false,
   paused: false,
   startedAt: 0,
   startedWallClock: "",
   pauseStartedAt: 0,
   pausedDuration: 0,
-  lastSampleAt: 0,
+  lastRecordedSampleAt: 0,
+  lastMotionAt: 0,
+  lastRateAt: 0,
+  rateWindow: [],
   latestMotion: null,
   latestOrientation: null,
   zeroOffsetG: 0,
+  liveTrace: [],
   samples: [],
   selectedRecordingId: null,
   savedRecordings: [],
@@ -69,34 +78,56 @@ function formatG(value) {
   return `${sign}${value.toFixed(2)}g`;
 }
 
+function formatDateTime(value) {
+  if (!value) return "Unknown time";
+  return new Date(value).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
 function elapsedMs(now = performance.now()) {
   if (!state.startedAt) return 0;
   const activePause = state.paused ? now - state.pauseStartedAt : 0;
   return now - state.startedAt - state.pausedDuration - activePause;
 }
 
-function currentAxisValueG() {
+function rawAxisValueG() {
   const accel = state.latestMotion?.accelerationIncludingGravity;
   if (!accel) return 0;
   const axis = els.axisSelect.value;
-  const raw = Number.isFinite(accel[axis]) ? accel[axis] / G_PER_MPS2 : 0;
+  return Number.isFinite(accel[axis]) ? accel[axis] / G_PER_MPS2 : 0;
+}
+
+function currentAxisValueG() {
   const direction = els.invertAxis.checked ? -1 : 1;
-  return direction * (raw - state.zeroOffsetG);
+  return direction * (rawAxisValueG() - state.zeroOffsetG);
 }
 
 function setSupportLine() {
   const support = sensorSupport();
   const parts = [
-    support.motion ? "motion available" : "motion unavailable",
-    support.orientation ? "orientation available" : "orientation unavailable",
+    support.motion ? "motion API available" : "motion API unavailable",
     support.secure ? "secure context" : "HTTPS required on phones",
-    "10 Hz target"
+    "tap Enable first",
+    `v${APP_VERSION}`
   ];
-  els.supportLine.textContent = `${parts.join(" · ")} · v${APP_VERSION}`;
-  const enabled = support.motion;
-  els.permissionButton.disabled = !enabled;
-  els.recordButton.disabled = !enabled;
-  els.zeroButton.disabled = !enabled;
+  els.supportLine.textContent = parts.join(" · ");
+  const usable = support.motion && support.secure;
+  els.permissionButton.disabled = !usable;
+  els.recordButton.disabled = true;
+  els.zeroButton.disabled = true;
+}
+
+function setView(view) {
+  const recordings = view === "recordings";
+  els.recordView.classList.toggle("active", !recordings);
+  els.recordingsView.classList.toggle("active", recordings);
+  els.recordViewButton.classList.toggle("active", !recordings);
+  els.recordingsViewButton.classList.toggle("active", recordings);
 }
 
 async function requestSensorPermission() {
@@ -113,13 +144,16 @@ async function requestSensorPermission() {
   try {
     const results = await Promise.all(requests);
     state.permissionGranted = results.every((result) => result === "granted") || results.length === 0;
-    if (state.permissionGranted) {
-      els.recordButton.disabled = false;
-      els.zeroButton.disabled = false;
-      log("Sensor permission granted.");
-    } else {
+    if (!state.permissionGranted) {
       log("Sensor permission was not granted.");
+      return;
     }
+    startListening();
+    els.permissionButton.textContent = "Enabled";
+    els.permissionButton.disabled = true;
+    els.recordButton.disabled = false;
+    els.zeroButton.disabled = false;
+    log("Sensor permission granted. Waiting for motion samples...");
   } catch (error) {
     log(`Permission request failed: ${error.message}`);
   }
@@ -153,25 +187,19 @@ function onOrientation(event) {
   };
 }
 
-function onMotion(event) {
-  state.latestMotion = {
-    acceleration: event.acceleration || {},
-    accelerationIncludingGravity: event.accelerationIncludingGravity || {},
-    rotationRate: event.rotationRate || {},
-    interval: normalizeNumber(event.interval)
-  };
+function startListening() {
+  if (state.listening) return;
+  window.addEventListener("deviceorientation", onOrientation);
+  window.addEventListener("devicemotion", onMotion);
+  state.listening = true;
+}
 
-  if (!state.recording || state.paused) return;
-
-  const now = performance.now();
-  if (now - state.lastSampleAt < TARGET_SAMPLE_MS) return;
-  state.lastSampleAt = now;
-
+function sampleFromMotion(now) {
   const accel = state.latestMotion.acceleration || {};
   const accelG = state.latestMotion.accelerationIncludingGravity || {};
   const rotation = state.latestMotion.rotationRate || {};
   const lateralG = currentAxisValueG();
-  state.samples.push({
+  return {
     index: state.samples.length,
     t_ms: Math.round(elapsedMs(now) * 1000) / 1000,
     wall_time: new Date().toISOString(),
@@ -192,23 +220,58 @@ function onMotion(event) {
     orientation_alpha: state.latestOrientation?.alpha ?? null,
     orientation_beta: state.latestOrientation?.beta ?? null,
     orientation_gamma: state.latestOrientation?.gamma ?? null
-  });
+  };
+}
 
-  if (state.samples.length > MAX_TRACE_POINTS * 20) {
-    log("Recording is getting large; save/export soon.");
+function onMotion(event) {
+  const now = performance.now();
+  state.latestMotion = {
+    acceleration: event.acceleration || {},
+    accelerationIncludingGravity: event.accelerationIncludingGravity || {},
+    rotationRate: event.rotationRate || {},
+    interval: normalizeNumber(event.interval)
+  };
+  state.lastMotionAt = now;
+  state.rateWindow.push(now);
+  state.rateWindow = state.rateWindow.filter((time) => now - time <= 2000);
+
+  const liveSample = sampleFromMotion(now);
+  state.liveTrace.push({ ...liveSample, index: state.liveTrace.length });
+  if (state.liveTrace.length > MAX_TRACE_POINTS) {
+    state.liveTrace.splice(0, state.liveTrace.length - MAX_TRACE_POINTS);
+  }
+
+  if (!state.recording || state.paused) return;
+  if (now - state.lastRecordedSampleAt < TARGET_SAMPLE_MS) return;
+  state.lastRecordedSampleAt = now;
+
+  state.samples.push({ ...liveSample, index: state.samples.length });
+  if (state.samples.length > MAX_TRACE_POINTS * 20 && state.samples.length % 100 === 0) {
+    log("Recording is getting large; stop to save/export soon.");
   }
 }
 
 function calibrateZero() {
-  const accel = state.latestMotion?.accelerationIncludingGravity;
-  if (!accel) {
-    log("No motion sample yet.");
+  if (!state.latestMotion?.accelerationIncludingGravity) {
+    log("No motion sample yet. Tap Enable, then move the phone slightly.");
     return;
   }
-  const axis = els.axisSelect.value;
-  const direction = els.invertAxis.checked ? -1 : 1;
-  state.zeroOffsetG = direction * ((accel[axis] || 0) / G_PER_MPS2);
-  log(`Zero set on ${axis.toUpperCase()} axis.`);
+  state.zeroOffsetG = rawAxisValueG();
+  log(`Zero set on ${els.axisSelect.value.toUpperCase()} axis.`);
+}
+
+function updateRecorderButtons() {
+  if (state.recording) {
+    els.recordButton.textContent = "Stop & Save";
+    els.recordButton.classList.add("danger");
+    els.pauseButton.disabled = false;
+    els.pauseButton.textContent = state.paused ? "Resume" : "Pause";
+    return;
+  }
+  els.recordButton.textContent = "Start Recording";
+  els.recordButton.classList.remove("danger");
+  els.pauseButton.disabled = true;
+  els.pauseButton.textContent = "Pause";
 }
 
 function startRecording() {
@@ -217,38 +280,46 @@ function startRecording() {
   state.startedWallClock = new Date().toISOString();
   state.pausedDuration = 0;
   state.pauseStartedAt = 0;
-  state.lastSampleAt = 0;
+  state.lastRecordedSampleAt = 0;
   state.recording = true;
   state.paused = false;
   state.selectedRecordingId = null;
-  els.recordButton.textContent = "Stop";
-  els.recordButton.classList.add("danger");
-  els.pauseButton.textContent = "Pause";
-  els.pauseButton.disabled = false;
-  els.saveButton.disabled = true;
   updateExportButtons(false);
+  updateRecorderButtons();
   setRecordingState("Recording");
   acquireWakeLock();
   log(`Recording started${els.runLabel.value ? `: ${els.runLabel.value}` : ""}.`);
 }
 
-function stopRecording() {
+async function stopAndSaveRecording() {
   state.recording = false;
   state.paused = false;
-  els.recordButton.textContent = "Start";
-  els.recordButton.classList.remove("danger");
-  els.pauseButton.disabled = true;
-  els.pauseButton.textContent = "Pause";
-  els.saveButton.disabled = state.samples.length === 0;
-  updateExportButtons(state.samples.length > 0);
-  setRecordingState("Stopped");
+  updateRecorderButtons();
+  setRecordingState("Saving");
   releaseWakeLock();
-  log(`Recording stopped with ${state.samples.length} samples.`);
+
+  if (!state.samples.length) {
+    setRecordingState("Stopped");
+    log("Recording stopped with no samples. Nothing saved.");
+    return;
+  }
+
+  const saved = await saveRecording();
+  setRecordingState("Saved");
+  updateExportButtons(true);
+  setView("recordings");
+  log(`Recording stopped and saved with ${saved.summary.samples} samples.`);
 }
 
 function toggleRecording() {
-  if (state.recording) stopRecording();
-  else startRecording();
+  if (state.recording) {
+    stopAndSaveRecording().catch((error) => {
+      setRecordingState("Stopped");
+      log(`Save failed: ${error.message}`);
+    });
+  } else {
+    startRecording();
+  }
 }
 
 function togglePause() {
@@ -256,22 +327,21 @@ function togglePause() {
   if (state.paused) {
     state.pausedDuration += performance.now() - state.pauseStartedAt;
     state.paused = false;
-    els.pauseButton.textContent = "Pause";
     setRecordingState("Recording");
     log("Recording resumed.");
   } else {
     state.paused = true;
     state.pauseStartedAt = performance.now();
-    els.pauseButton.textContent = "Resume";
     setRecordingState("Paused");
     log("Recording paused.");
   }
+  updateRecorderButtons();
 }
 
 function setRecordingState(text) {
   els.recordingState.textContent = text;
   els.recordingState.classList.toggle("recording", text === "Recording");
-  els.recordingState.classList.toggle("paused", text === "Paused");
+  els.recordingState.classList.toggle("paused", text === "Paused" || text === "Saving");
 }
 
 function updateExportButtons(enabled) {
@@ -375,15 +445,14 @@ function downloadJson() {
   download(filename("json", summary), "application/json;charset=utf-8", JSON.stringify({ summary, samples }, null, 2));
 }
 
-function clearRecording() {
+function clearSelection() {
   state.samples = [];
   state.selectedRecordingId = null;
   state.startedAt = 0;
   state.startedWallClock = "";
-  els.saveButton.disabled = true;
   updateExportButtons(false);
   renderAll();
-  log("Working recording cleared.");
+  log("Selection cleared.");
 }
 
 function openDb() {
@@ -418,19 +487,17 @@ async function withStore(mode, callback) {
 }
 
 async function saveRecording() {
-  if (!state.samples.length) return;
   const summary = currentSummary();
   const recording = {
     id: crypto.randomUUID(),
     saved_at: new Date().toISOString(),
     summary,
-    samples: state.samples
+    samples: [...state.samples]
   };
   await withStore("readwrite", (store) => store.put(recording));
   state.selectedRecordingId = recording.id;
-  els.saveButton.disabled = true;
-  log(`Saved ${summary.samples} samples.`);
   await loadRecordings();
+  return recording;
 }
 
 async function deleteRecording(id) {
@@ -456,51 +523,78 @@ function renderRecordings() {
   els.recordingList.textContent = "";
   if (!state.savedRecordings.length) {
     const empty = document.createElement("div");
-    empty.className = "recording-card";
-    empty.innerHTML = "<div><strong>No saved recordings</strong><span>Saved runs stay in this browser.</span></div>";
+    empty.className = "recording-card empty";
+    empty.innerHTML = "<div><strong>No saved recordings</strong><span>Stop a recording to save it locally in this browser.</span></div>";
     els.recordingList.append(empty);
+    updateExportButtons(false);
     return;
   }
 
-  for (const recording of state.savedRecordings.slice(0, 8)) {
+  for (const recording of state.savedRecordings) {
     const card = document.createElement("div");
     card.className = "recording-card";
+    if (recording.id === state.selectedRecordingId) card.classList.add("selected");
+
     const label = recording.summary.label || "Untitled drive";
-    const when = new Date(recording.summary.started_at || recording.saved_at).toLocaleString();
+    const when = formatDateTime(recording.summary.started_at || recording.saved_at);
+    const metaParts = [
+      `${recording.summary.samples} samples`,
+      `${recording.summary.duration_s.toFixed(1)}s`,
+      `${recording.summary.sample_rate_hz.toFixed(1)} Hz`,
+      `peak ${formatG(recording.summary.max_abs_g)}`
+    ];
+
     const text = document.createElement("div");
     const title = document.createElement("strong");
     const meta = document.createElement("span");
+    const saved = document.createElement("span");
     const actions = document.createElement("div");
     const useButton = document.createElement("button");
     const deleteButton = document.createElement("button");
 
     title.textContent = label;
-    meta.textContent = `${when} · ${recording.summary.samples} samples · peak ${formatG(recording.summary.max_abs_g)}`;
+    saved.textContent = when;
+    meta.textContent = metaParts.join(" · ");
     actions.className = "button-row";
     useButton.type = "button";
     useButton.dataset.action = "select";
     useButton.dataset.id = recording.id;
-    useButton.textContent = "Use";
+    useButton.textContent = "Select";
     deleteButton.type = "button";
     deleteButton.dataset.action = "delete";
     deleteButton.dataset.id = recording.id;
     deleteButton.textContent = "Delete";
 
-    text.append(title, meta);
+    text.append(title, saved, meta);
     actions.append(useButton, deleteButton);
     card.append(text, actions);
     els.recordingList.append(card);
   }
 }
 
+function activeTraceSamples() {
+  if (state.recording || state.samples.length) return state.samples;
+  const saved = selectedRecording();
+  if (saved) return saved.samples;
+  return state.liveTrace;
+}
+
 function renderMetrics() {
   const lateral = currentAxisValueG();
-  const stats = statsFor(state.samples);
+  const metricSamples = state.recording || state.samples.length ? state.samples : state.liveTrace;
+  const stats = statsFor(metricSamples);
+  const now = performance.now();
+  const sensorLive = state.lastMotionAt && now - state.lastMotionAt < 2500;
+  const hz = state.rateWindow.length > 1 ? (state.rateWindow.length - 1) / ((state.rateWindow.at(-1) - state.rateWindow[0]) / 1000) : 0;
+
   els.currentLateral.textContent = formatG(lateral);
   els.leftPeak.textContent = formatG(stats.left_peak_g);
   els.rightPeak.textContent = formatG(stats.right_peak_g);
-  els.sampleCount.textContent = state.samples.length.toLocaleString();
-  els.sampleRate.textContent = `${stats.sample_rate_hz.toFixed(0)} Hz`;
+  els.sampleCount.textContent = (state.recording ? state.samples.length : metricSamples.length).toLocaleString();
+  els.sampleRate.textContent = `${(state.recording ? stats.sample_rate_hz : hz).toFixed(0)} Hz`;
+  els.sensorState.textContent = sensorLive ? "Sensor live" : "No samples";
+  els.sensorState.classList.toggle("live", Boolean(sensorLive));
+  els.sensorState.classList.toggle("muted", !sensorLive);
 }
 
 function chooseScale(samples) {
@@ -530,8 +624,8 @@ function drawTrace() {
   ctx.fillRect(0, 0, width, height);
 
   const centerX = width / 2;
-  const samples = state.samples.slice(-MAX_TRACE_POINTS).reverse();
-  const scale = chooseScale(state.samples);
+  const traceSamples = activeTraceSamples().slice(-MAX_TRACE_POINTS).reverse();
+  const scale = chooseScale(activeTraceSamples());
   const xFor = (g) => centerX + (g / scale) * (width * 0.44);
   els.scaleLeft.textContent = formatG(-scale);
   els.scaleRight.textContent = formatG(scale);
@@ -561,12 +655,12 @@ function drawTrace() {
   ctx.closePath();
   ctx.fill();
 
-  if (samples.length < 2) return;
+  if (traceSamples.length < 2) return;
   const rowHeight = height / MAX_TRACE_POINTS;
-  ctx.strokeStyle = "#5ee08a";
+  ctx.strokeStyle = state.recording ? "#5ee08a" : "#66b7ff";
   ctx.lineWidth = 2.4 * dpr;
   ctx.beginPath();
-  samples.forEach((sample, index) => {
+  traceSamples.forEach((sample, index) => {
     const x = xFor(sample.lateral_g);
     const y = index * rowHeight;
     if (index === 0) ctx.moveTo(x, y);
@@ -586,14 +680,15 @@ function animationFrame() {
 }
 
 function bindEvents() {
+  els.recordViewButton.addEventListener("click", () => setView("record"));
+  els.recordingsViewButton.addEventListener("click", () => setView("recordings"));
   els.permissionButton.addEventListener("click", requestSensorPermission);
   els.zeroButton.addEventListener("click", calibrateZero);
   els.recordButton.addEventListener("click", toggleRecording);
   els.pauseButton.addEventListener("click", togglePause);
-  els.saveButton.addEventListener("click", saveRecording);
   els.downloadCsvButton.addEventListener("click", downloadCsv);
   els.downloadJsonButton.addEventListener("click", downloadJson);
-  els.clearButton.addEventListener("click", clearRecording);
+  els.clearButton.addEventListener("click", clearSelection);
   els.axisSelect.addEventListener("change", calibrateZero);
   els.invertAxis.addEventListener("change", calibrateZero);
   els.recordingList.addEventListener("click", async (event) => {
@@ -602,16 +697,17 @@ function bindEvents() {
     const { action, id } = button.dataset;
     if (action === "select") {
       state.selectedRecordingId = id;
+      state.samples = selectedRecording()?.samples || [];
       updateExportButtons(true);
-      log("Saved recording selected for export.");
+      renderRecordings();
+      setView("record");
+      log("Saved recording selected for chart/export.");
     }
     if (action === "delete") {
       await deleteRecording(id);
       log("Saved recording deleted.");
     }
   });
-  window.addEventListener("deviceorientation", onOrientation);
-  window.addEventListener("devicemotion", onMotion);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && state.recording && !state.paused) acquireWakeLock();
   });
@@ -622,4 +718,4 @@ bindEvents();
 loadRecordings().catch((error) => log(`IndexedDB unavailable: ${error.message}`));
 drawTrace();
 animationFrame();
-log("Ready.");
+log("Ready. Tap Enable to start live sensor samples.");

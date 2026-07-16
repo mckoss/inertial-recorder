@@ -136,8 +136,34 @@ h2 {
   border-color: var(--amber);
 }
 
+.pill.live {
+  background: rgba(94, 224, 138, 0.16);
+  border-color: var(--green);
+}
+
 .pill.muted {
   color: var(--muted);
+}
+
+.view-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.view-tabs button.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #0d1822;
+  font-weight: 800;
+}
+
+.view {
+  display: none;
+}
+
+.view.active {
+  display: contents;
 }
 
 .metrics {
@@ -149,7 +175,8 @@ h2 {
 .metric,
 .chart-shell,
 .controls,
-.library {
+.library,
+.event-panel {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -246,7 +273,8 @@ h2 {
   gap: 8px;
 }
 
-.library {
+.library,
+.event-panel {
   padding: 10px;
   display: grid;
   gap: 8px;
@@ -257,6 +285,12 @@ h2 {
   gap: 10px;
   justify-content: space-between;
   align-items: center;
+}
+
+.library-header p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
 .recording-list {
@@ -274,6 +308,15 @@ h2 {
   border-radius: 8px;
   padding: 8px;
   background: #171d24;
+}
+
+.recording-card.selected {
+  border-color: var(--blue);
+  background: rgba(102, 183, 255, 0.1);
+}
+
+.recording-card.empty {
+  grid-template-columns: 1fr;
 }
 
 .recording-card strong {
@@ -305,7 +348,7 @@ h2 {
 
 @media (max-width: 620px) {
   .app {
-    grid-template-rows: auto auto minmax(300px, 1fr) auto auto;
+    grid-template-rows: auto auto auto minmax(300px, 1fr) auto auto;
     padding-left: 8px;
     padding-right: 8px;
   }

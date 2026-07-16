@@ -2,16 +2,17 @@
 
 Phone-friendly browser app for recording lateral g-force from `DeviceMotionEvent` while driving.
 
-The main view is a vertical strip chart: the center line is zero lateral g, deviations move left or right, and the newest samples appear at the top so time points upward. The recorder samples at a 10 Hz target when the browser supplies motion events quickly enough.
+The main view is a vertical strip chart: the center line is zero lateral g, deviations move left or right, and the newest samples appear at the top so time points upward. The trace shows live sensor movement as soon as motion samples arrive, and the recorder saves at a 10 Hz target when the browser supplies events quickly enough.
 
-Recordings are stored locally in IndexedDB and can be exported as CSV or JSON. No cloud backend is required.
+Recordings are stored locally in IndexedDB and can be selected from the Recordings view or exported as CSV/JSON. No cloud backend is required.
 
 ## Controls
 
-- `Enable` requests browser motion/orientation permission.
+- `Enable` requests browser motion/orientation permission and starts the live trace.
 - `Zero` calibrates the selected lateral axis against the phone's current resting position.
-- `Start`, `Pause`, and `Save` control the active recording.
+- `Start Recording`, `Pause`, and `Stop & Save` control the active recording.
 - `Axis` and `Invert` let the phone be mounted in either flat console orientation.
+- `Recordings` lists locally saved runs by date/time in this browser.
 
 ## Run
 
